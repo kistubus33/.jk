@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Broday 2026</title>
+    <style>
+        :root {
+            --primary: #007AFF;
+            --primary-glow: rgba(0, 122, 255, 0.6);
+            --bg: #050505;
+            --glass: rgba(20, 20, 20, 0.6);
+            --border: rgba(255, 255, 255, 0.1);
+            --text: #ffffff;
+        }
+
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            background-color: var(--bg);
+            font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
+            overflow: hidden; color: var(--text);
+            cursor: none; user-select: none;
+        }
+
+        /* --- HÁTTÉR --- */
+        .scanlines {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(to bottom, rgba(255,255,255,0), rgba(255,255,255,0) 50%, rgba(0,0,0,0.1) 50%, rgba(0,0,0,0.1));
+            background-size: 100% 4px; z-index: 5; pointer-events: none; opacity: 0.6;
+        }
+        .noise {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; opacity: 0.03; z-index: 4; pointer-events: none;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+        }
+        #particle-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; opacity: 0.8; }
+
+        /* --- UI ELEMEK --- */
+        #cursor {
+            position: fixed; top: 0; left: 0; width: 20px; height: 20px;
+            border: 2px solid var(--primary); border-radius: 50%;
+            pointer-events: none; z-index: 9999;
+            transform: translate(-50%, -50%); transition: width 0.3s, height 0.3s, background 0.3s;
+            mix-blend-mode: difference;
+        }
+        #cursor.hovered { width: 50px; height: 50px; background: rgba(0, 122, 255, 0.2); border-color: transparent; }
+
+        .container {
+            position: relative; width: 100%; height: 100vh;
+            display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 10;
+            perspective: 1000px;
+        }
+
+        .text-wrapper {
+            position: relative; padding: 25px 50px; display: flex; align-items: center; justify-content: center;
+            transition: all 1.5s cubic-bezier(0.19, 1, 0.22, 1);
+        }
+
+        #loading-text {
+            font-weight: 200; letter-spacing: 12px; text-transform: uppercase;
+            margin-right: 20px; font-size: 1.2rem; transition: opacity 0.8s ease;
+        }
+        #broday-text {
+            font-weight: 900; letter-spacing: 10px; text-transform: uppercase;
+            color: var(--text); position: relative; font-size: 3rem;
+            text-shadow: 0 0 20px var(--primary-glow);
+        }
+
+        .glitch-active { animation: glitch-anim 0.3s cubic-bezier(.25, .46, .45, .94) both infinite; color: var(--primary) !important; }
+        @keyframes glitch-anim {
+            0% { transform: translate(0) } 20% { transform: translate(-2px, 2px) }
+            40% { transform: translate(-2px, -2px) } 60% { transform: translate(2px, 2px) }
+            80% { transform: translate(2px, -2px) } 100% { transform: translate(0) }
+        }
+
+        .frame-svg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+        .frame-rect {
+            fill: none; stroke: var(--primary); stroke-width: 2;
+            stroke-dasharray: 400 1000; stroke-dashoffset: 1400;
+            transition: stroke-dashoffset 2s cubic-bezier(0.19, 1, 0.22, 1) 0.5s;
+            filter: drop-shadow(0 0 8px var(--primary));
+        }
+        .final-state .frame-rect { stroke-dashoffset: 0; }
+
+        .loader-bar-container {
+            width: 250px; height: 3px; background: rgba(255, 255, 255, 0.05);
+            margin-top: 60px; position: relative; overflow: hidden;
+            border-radius: 10px; box-shadow: 0 0 10px rgba(0,0,0,0.5); transition: opacity 0.5s;
+        }
+        .loader-bar-fill {
+            position: absolute; height: 100%; width: 100%;
+            background: linear-gradient(90deg, transparent, var(--primary), transparent);
+            left: -100%; animation: loaderFlow 2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        }
+        @keyframes loaderFlow { 0% { left: -100%; opacity: 0; } 50% { opacity: 1; } 100% { left: 100%; opacity: 0; } }
+
+        /* --- 3D ÜVEG PANELEK --- */
+        .glass-panel {
+            background: var(--glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--border); border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            transform-style: preserve-3d;
+            transition: transform 0.1s;
+        }
+
+        .side-content {
+            position: absolute; left: 8%; top: 28%; width: 320px;
+            opacity: 0; transform: translateX(-50px);
+            transition: opacity 1.2s, transform 1.2s;
+            padding: 25px; padding-bottom: 50px;
+        }
+        .side-content h2 { font-size: 2rem; color: var(--primary); margin: 0 0 10px 0; text-shadow: 0 0 15px rgba(0, 122, 255, 0.4); }
+        
+        .fix-list { list-style: none; padding: 0; margin-top: 20px; }
+        .fix-list li {
+            margin-bottom: 15px; padding-left: 15px; border-left: 3px solid var(--primary);
+            font-weight: 600; font-size: 1.1rem; opacity: 0; transform: translateY(20px);
+        }
+        .final-state .fix-list li { animation: slideUpFade 0.6s forwards; }
+        .final-state .fix-list li:nth-child(1) { animation-delay: 2.5s; }
+        .final-state .fix-list li:nth-child(2) { animation-delay: 2.7s; }
+        .final-state .fix-list li:nth-child(3) { animation-delay: 2.9s; }
+        .final-state .fix-list li:nth-child(4) { animation-delay: 3.1s; }
+        @keyframes slideUpFade { to { opacity: 1; transform: translateY(0); } }
+
+        .typing-cursor::after { content: '|'; animation: blink 1s infinite; }
+        @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+
+        .translate-btn {
+            position: absolute; bottom: 15px; right: 15px; background: transparent;
+            border: 1px solid rgba(255,255,255,0.2); color: rgba(255,255,255,0.6);
+            font-size: 0.7rem; padding: 5px 10px; border-radius: 4px;
+            cursor: none; transition: 0.3s; text-transform: uppercase; letter-spacing: 1px;
+        }
+        .translate-btn:hover { color: var(--primary); border-color: var(--primary); background: rgba(0, 122, 255, 0.1); }
+
+        .right-content {
+            position: absolute; right: 8%; top: 28%; width: 380px; max-height: 60vh; overflow-y: auto; opacity: 0;
+            transform: translateX(50px); transition: opacity 1.2s, transform 1.2s;
+            padding: 20px;
+        }
+        .right-content::-webkit-scrollbar { width: 6px; }
+        .right-content::-webkit-scrollbar-track { background: rgba(0,0,0,0.3); border-radius: 10px; }
+        .right-content::-webkit-scrollbar-thumb { background: var(--primary); border-radius: 10px; }
+
+        .gallery-grid { display: flex; flex-direction: column; gap: 15px; }
+        .gallery-img-wrapper {
+            position: relative; border-radius: 8px; overflow: hidden;
+            border: 1px solid rgba(255,255,255,0.1); transition: transform 0.4s ease, box-shadow 0.4s ease;
+            animation: fadeIn 0.8s ease forwards;
+        }
+        .gallery-img-wrapper:hover { transform: scale(1.03); border-color: var(--primary); box-shadow: 0 5px 20px rgba(0, 122, 255, 0.3); }
+        .gallery-img { width: 100%; display: block; cursor: none; }
+
+        .btn-style {
+            background: rgba(0, 122, 255, 0.05); border: 1px solid var(--border);
+            color: #fff; padding: 14px 40px; text-transform: uppercase; letter-spacing: 4px;
+            font-size: 0.9rem; cursor: none; transition: all 0.4s ease; position: relative; overflow: hidden;
+            backdrop-filter: blur(5px);
+        }
+        .btn-style::before {
+            content: ''; position: absolute; top: 0; left: -100%; width: 100%; height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(0, 122, 255, 0.4), transparent); transition: left 0.5s;
+        }
+        .btn-style:hover { border-color: var(--primary); box-shadow: 0 0 30px rgba(0, 122, 255, 0.3); background: rgba(0, 122, 255, 0.1); }
+        .btn-style:hover::before { left: 100%; }
+
+        #continue-btn { margin-top: 50px; opacity: 0; visibility: hidden; }
+        #gallery-main-btn { width: 100%; margin-top: 20px; display: none; }
+
+        #lightbox {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.95); backdrop-filter: blur(20px);
+            display: none; justify-content: center; align-items: center;
+            z-index: 1000; opacity: 0; transition: opacity 0.3s;
+        }
+        #lightbox.active { opacity: 1; }
+        #lightbox img {
+            max-width: 85%; max-height: 85%; border: 2px solid var(--primary);
+            border-radius: 8px; box-shadow: 0 0 80px rgba(0, 122, 255, 0.2);
+            transform: scale(0.9); transition: transform 0.4s cubic-bezier(0.19, 1, 0.22, 1);
+        }
+        #lightbox.active img { transform: scale(1); }
+        .lb-nav { position: absolute; top: 50%; transform: translateY(-50%); font-size: 3rem; color: white; cursor: none; padding: 20px; transition: 0.3s; }
+        .lb-nav:hover { color: var(--primary); text-shadow: 0 0 20px var(--primary); }
+        .lb-prev { left: 40px; } .lb-next { right: 40px; }
+        .lb-close { position: absolute; top: 30px; right: 40px; font-size: 2rem; cursor: none; }
+
+        /* --- SYSTEM LOG STÍLUSOK --- */
+        .system-log {
+            position: absolute; bottom: 5%; left: 50%; transform: translateX(-50%);
+            width: 350px; height: 120px; opacity: 0;
+            display: flex; flex-direction: column; justify-content: flex-end;
+            font-family: 'Consolas', 'Courier New', monospace; font-size: 0.75rem;
+            color: var(--primary); overflow: hidden; pointer-events: none;
+            transition: opacity 1.5s ease 2s; border: 1px solid rgba(0,122,255,0.2);
+            padding: 10px; background: rgba(0,0,0,0.4);
+        }
+        .final-state .system-log { opacity: 1; }
+        .log-entry { margin-top: 2px; text-shadow: 0 0 5px rgba(0,122,255,0.4); animation: slideUp 0.3s ease; }
+        .log-time { color: white; opacity: 0.5; margin-right: 8px; }
+        @keyframes slideUp { from { transform: translateY(10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+        .show-button #continue-btn { opacity: 1; visibility: visible; }
+        .show-button .loader-bar-container { opacity: 0; pointer-events: none; }
+        .final-state .text-wrapper { transform: translateY(-32vh) scale(0.8); }
+        .final-state #loading-text { opacity: 0; width: 0; margin: 0; }
+        .final-state #continue-btn { opacity: 0 !important; pointer-events: none; }
+        .final-state .side-content, .final-state .right-content { opacity: 1; } 
+
+        @media (max-width: 768px) {
+            .text-wrapper { width: 90%; text-align: center; } #broday-text { font-size: 2rem; }
+            .side-content { display: none; } 
+            .final-state .side-content { display: block; animation: fadeIn 1s forwards 1s; transform: none !important; width: 90%; position: relative; left: 5%; top: 20px; opacity: 0;}
+            .right-content { display: none; }
+            .final-state .right-content { display: block; animation: fadeIn 1s forwards 1.5s; transform: none !important; width: 90%; position: relative; left: 5%; top: 40px; opacity: 0;}
+            .container { justify-content: flex-start; padding-top: 100px; overflow-y: auto; height: auto; padding-bottom: 50px;}
+            .final-state .text-wrapper { transform: translateY(0) scale(0.8) !important; }
+            .system-log { display: none; } /* Mobilon elrejtjük a logot a helyhiány miatt */
+        }
+        @keyframes fadeIn { to { opacity: 1; } }
+    </style>
+</head>
+<body>
+
+    <div class="scanlines"></div>
+    <div class="noise"></div>
+    <div id="cursor"></div>
+    <canvas id="particle-canvas"></canvas>
+
+    <div id="lightbox">
+        <div class="lb-close" onclick="closeLightbox()">✕</div>
+        <div class="lb-nav lb-prev" onclick="changeImage(-1)">❮</div>
+        <div class="lb-nav lb-next" onclick="changeImage(1)">❯</div>
+        <img id="lightbox-img" src="" alt="">
+    </div>
+
+    <div class="container" id="wrapper">
+        <div class="text-wrapper glass-panel" id="main-title" style="background: rgba(0,0,0,0.3); border:none; box-shadow:none;">
+            <svg class="frame-svg"><rect class="frame-rect" width="100%" height="100%"></rect></svg>
+            <span id="loading-text">SYSTEM LOADING</span>
+            <span id="broday-text">BRODAY</span>
+        </div>
+
+        <div class="loader-bar-container" id="loader"><div class="loader-bar-fill"></div></div>
+
+        <button id="continue-btn" class="btn-style" onmouseenter="hoverBtn()" onmouseleave="leaveBtn()" onclick="triggerTransition()">BELÉPÉS</button>
+
+        <div class="side-content glass-panel tilt-element">
+            <h2 id="mission-title">Küldetés: 99.02.24.</h2>
+            <div id="mission-date" style="color:rgba(255,255,255,0.6); margin-bottom: 20px; letter-spacing: 2px;">2026.XX.XX // BUDAPEST</div>
+            <p id="mission-desc" class="typing-cursor" style="line-height: 1.6; min-height: 80px;"></p>
+            
+            <ul class="fix-list">
+                <li id="list-1">Privát Sofőr Szolgálat</li>
+                <li id="list-2">Prémium Gasztronómia</li>
+                <li id="list-3">Profilkép Update (Fotózás)</li>
+                <li id="list-4">Szabad Programválasztás</li>
+            </ul>
+
+            <button class="translate-btn" onmouseenter="hoverBtn()" onmouseleave="leaveBtn()" onclick="toggleLanguage()">FORDÍTÁS / TRANSLATE</button>
+        </div>
+
+        <div class="system-log glass-panel" id="system-log">
+            <div id="log-content"></div>
+        </div>
+
+        <div class="right-content glass-panel tilt-element" id="gallery-root">
+            <div class="gallery-grid" id="images-wrapper"></div>
+            <button id="gallery-main-btn" class="btn-style" onmouseenter="hoverBtn()" onmouseleave="leaveBtn()" onclick="showNextImage()">EMLÉKEK LEKÉRÉSE</button>
+        </div>
+    </div>
+
+    <script>
+        // --- ADATOK ---
+        const images = [
+            "https://i.imgur.com/NSGzyd0.jpeg", "https://i.imgur.com/UFtJqoc.jpeg",
+            "https://i.imgur.com/XwPsLKq.jpeg", "https://i.imgur.com/O9LVNkD.jpeg",
+            "https://i.imgur.com/lK6isPF.jpeg", "https://i.imgur.com/z8VF91T.jpeg",
+            "https://i.imgur.com/MRthLdc.png"
+        ];
+        
+        const translations = {
+            hu: {
+                title: "Küldetés: 99.02.24.",
+                desc: "A rendszer újra online. A BRODAY protokoll aktiválva. Ezúttal én viszlek kalandozni téged a tesók világába! Boldog szülcsinapcsit!",
+                l1: "Privát Sofőr Szolgálat", l2: "Prémium Gasztronómia", l3: "Profilkép Update (Fotózás)", l4: "Szabad Programválasztás"
+            },
+            en: {
+                title: "Mission: 99.02.24.",
+                desc: "System back online. BRODAY protocol activated. This time I'm taking you on an adventure into the world of bros! Happy B-Day!",
+                l1: "Private Chauffeur Service", l2: "Premium Gastronomy", l3: "Profile Pic Update (Photography)", l4: "Free Program Choice"
+            }
+        };
+
+        let isEnglish = false;
+        
+        // --- SYSTEM LOG LOGIKA ---
+        function addLog(msg) {
+            const logBox = document.getElementById('system-log');
+            const now = new Date();
+            const timeString = now.toLocaleTimeString('hu-HU', { hour12: false });
+            
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            entry.innerHTML = `<span class="log-time">[${timeString}]</span> ${msg}`;
+            
+            logBox.appendChild(entry);
+            // Autoscroll az aljára
+            logBox.scrollTop = logBox.scrollHeight;
+        }
+
+        // --- AUDIO ENGINE ---
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playTone(freq, type, duration, vol) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gainNode.gain.setValueAtTime(vol, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+        function playHoverSound() { playTone(800, 'sine', 0.1, 0.05); }
+        function playWarpSound() {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(50, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(300, audioCtx.currentTime + 1.5);
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 1.5);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 1.5);
+        }
+        document.querySelectorAll('button').forEach(btn => {
+            btn.addEventListener('mouseenter', playHoverSound);
+        });
+
+        // --- VÁLTOZÓK ---
+        const canvas = document.getElementById('particle-canvas');
+        const ctx = canvas.getContext('2d');
+        let particles = [];
+        let warpSpeedActive = false;
+        let currentImgIndex = 0;
+        let lightboxIndex = 0;
+        let typewriterInterval;
+
+        const cursor = document.getElementById('cursor');
+        document.addEventListener('mousemove', (e) => {
+            cursor.style.left = e.clientX + 'px';
+            cursor.style.top = e.clientY + 'px';
+            handleTilt(e);
+        });
+        function hoverBtn() { cursor.classList.add('hovered'); }
+        function leaveBtn() { cursor.classList.remove('hovered'); }
+
+        // --- 3D TILT ---
+        function handleTilt(e) {
+            if(window.innerWidth < 768) return;
+            const elements = document.querySelectorAll('.tilt-element');
+            elements.forEach(el => {
+                if(document.getElementById('wrapper').classList.contains('final-state')) {
+                    const rect = el.getBoundingClientRect();
+                    const x = e.clientX - rect.left;
+                    const y = e.clientY - rect.top;
+                    const centerX = rect.width / 2;
+                    const centerY = rect.height / 2;
+                    const rotateX = ((y - centerY) / centerY) * -5; 
+                    const rotateY = ((x - centerX) / centerX) * 5;
+                    el.style.transform = `perspective(1000px) rotateX(${rotateX}deg) rotateY(${rotateY}deg)`;
+                }
+            });
+        }
+
+        // --- TYPEWRITER ---
+        function typeWriter(text, elementId, speed) {
+            const el = document.getElementById(elementId);
+            el.innerHTML = "";
+            let i = 0;
+            clearInterval(typewriterInterval);
+            typewriterInterval = setInterval(() => {
+                if (i < text.length) {
+                    el.innerHTML += text.charAt(i);
+                    i++;
+                    if(i % 3 === 0) playTone(1200, 'square', 0.05, 0.01);
+                } else {
+                    clearInterval(typewriterInterval);
+                    el.classList.remove('typing-cursor');
+                    addLog("TEXT TRANSMISSION COMPLETE.");
+                }
+            }, speed);
+        }
+
+        // --- FORDÍTÁS ---
+        function toggleLanguage() {
+            playHoverSound();
+            isEnglish = !isEnglish;
+            const lang = isEnglish ? 'en' : 'hu';
+            const t = translations[lang];
+            addLog(isEnglish ? "LANGUAGE SWITCHED TO ENGLISH" : "NYELV VISSZAÁLLÍTVA MAGYARRA");
+
+            document.getElementById('mission-title').innerText = t.title;
+            document.getElementById('mission-desc').classList.add('typing-cursor');
+            typeWriter(t.desc, 'mission-desc', 20);
+            document.getElementById('list-1').innerText = t.l1;
+            document.getElementById('list-2').innerText = t.l2;
+            document.getElementById('list-3').innerText = t.l3;
+            document.getElementById('list-4').innerText = t.l4;
+        }
+
+        // --- RÉSZECSKE RENDSZER ---
+        function initParticles() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            particles = [];
+            const particleCount = window.innerWidth < 768 ? 50 : 100;
+            for(let i=0; i<particleCount; i++) {
+                particles.push({
+                    x: Math.random() * canvas.width, y: Math.random() * canvas.height,
+                    vx: (Math.random() - 0.5) * 0.5, vy: (Math.random() - 0.5) * 0.5,
+                    size: Math.random() * 2, alpha: Math.random() * 0.5 + 0.1
+                });
+            }
+        }
+        function drawParticles() {
+            ctx.fillStyle = warpSpeedActive ? 'rgba(5, 5, 5, 0.1)' : 'rgba(5, 5, 5, 1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            particles.forEach((p, index) => {
+                p.x += p.vx; p.y += p.vy;
+                if(p.x < 0 || p.x > canvas.width) p.vx *= -1;
+                if(p.y < 0 || p.y > canvas.height) p.vy *= -1;
+                ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                ctx.fillStyle = `rgba(255, 255, 255, ${p.alpha})`; ctx.fill();
+                if (!warpSpeedActive) {
+                    for(let j = index + 1; j < particles.length; j++) {
+                        const p2 = particles[j];
+                        const dist = Math.hypot(p.x - p2.x, p.y - p2.y);
+                        if (dist < 100) {
+                            ctx.beginPath(); ctx.strokeStyle = `rgba(0, 122, 255, ${0.1 - dist/1000})`;
+                            ctx.lineWidth = 0.5; ctx.moveTo(p.x, p.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+                        }
+                    }
+                }
+            });
+            requestAnimationFrame(drawParticles);
+        }
+
+        // --- GALÉRIA ---
+        function showNextImage() {
+            playHoverSound();
+            const btn = document.getElementById('gallery-main-btn');
+            const wrapper = document.getElementById('images-wrapper');
+            if (currentImgIndex < images.length) {
+                const imgIndex = currentImgIndex;
+                addLog(`DECRYPTING MEMORY SEGMENT: IMG_${imgIndex + 101}...`);
+                
+                const div = document.createElement('div');
+                div.className = 'gallery-img-wrapper';
+                div.innerHTML = `<img src="${images[imgIndex]}" class="gallery-img" onclick="openLightbox(${imgIndex})" loading="lazy">`;
+                div.onmouseenter = hoverBtn; div.onmouseleave = leaveBtn;
+                wrapper.appendChild(div);
+                currentImgIndex++;
+                const rc = document.getElementById('gallery-root');
+                setTimeout(() => rc.scrollTo({ top: rc.scrollHeight, behavior: 'smooth' }), 100);
+                if (currentImgIndex >= images.length) { btn.style.display = 'none'; addLog("ALL MEMORY SEGMENTS LOADED."); } 
+                else { btn.innerText = "TOVÁBBI EMLÉKEK"; }
+            }
+        }
+
+        // --- LIGHTBOX ---
+        function openLightbox(index) {
+            playHoverSound();
+            addLog("ENHANCING IMAGE RESOLUTION...");
+            lightboxIndex = index; updateLightbox();
+            const lb = document.getElementById('lightbox');
+            lb.style.display = 'flex';
+            setTimeout(() => lb.classList.add('active'), 10);
+        }
+        function closeLightbox() {
+            const lb = document.getElementById('lightbox');
+            lb.classList.remove('active');
+            setTimeout(() => lb.style.display = 'none', 300);
+        }
+        function changeImage(dir) {
+            playHoverSound();
+            lightboxIndex += dir;
+            if (lightboxIndex < 0) lightboxIndex = currentImgIndex - 1; 
+            if (lightboxIndex >= currentImgIndex) lightboxIndex = 0;
+            updateLightbox();
+        }
+        function updateLightbox() { document.getElementById('lightbox-img').src = images[lightboxIndex]; }
+        document.addEventListener('keydown', (e) => {
+            if (document.getElementById('lightbox').style.display === 'flex') {
+                if (e.key === 'ArrowLeft') changeImage(-1);
+                if (e.key === 'ArrowRight') changeImage(1);
+                if (e.key === 'Escape') closeLightbox();
+            }
+        });
+
+        // --- INIT & TRANSITION ---
+        function triggerTransition() {
+            playWarpSound();
+            addLog("AUTHENTICATION VERIFIED. ACCESSING MAIN FRAME...");
+            warpSpeedActive = true;
+            particles.forEach(p => {
+                const angle = Math.atan2(p.y - canvas.height/2, p.x - canvas.width/2);
+                p.vx = Math.cos(angle) * 15; p.vy = Math.sin(angle) * 15;
+            });
+            const brodayText = document.getElementById('broday-text');
+            brodayText.classList.add('glitch-active');
+            document.getElementById('wrapper').classList.add('final-state');
+
+            setTimeout(() => {
+                particles.forEach(p => {
+                    p.vx = (Math.random() - 0.5) * 0.5; p.vy = (Math.random() - 0.5) * 0.5;
+                });
+                warpSpeedActive = false;
+                brodayText.classList.remove('glitch-active');
+                document.getElementById('gallery-main-btn').style.display = 'block';
+                showNextImage();
+                
+                // Első kép betöltése után indítjuk a szöveget
+                setTimeout(() => {
+                    addLog("INCOMING TEXT TRANSMISSION...");
+                    typeWriter(translations.hu.desc, 'mission-desc', 30);
+                }, 1000);
+
+            }, 1200);
+        }
+
+        window.onload = () => {
+            initParticles(); drawParticles(); window.addEventListener('resize', initParticles);
+            addLog("SYSTEM BOOT SEQUENCE INITIATED...");
+            
+            setTimeout(() => {
+                document.getElementById('wrapper').classList.add('show-button');
+                document.getElementById('loading-text').innerText = "SYSTEM READY";
+                document.getElementById('loading-text').style.color = "#007AFF";
+                addLog("READY FOR USER INPUT.");
+                playTone(600, 'sine', 0.2, 0.1);
+            }, 8000);
+        };
+    </script>
+</body>
+</html>
